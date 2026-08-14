@@ -36,10 +36,16 @@ jobs:
       - name: Build Debug
         run: cmake --build build --config Debug
 
+      - name: Capture source commit
+        id: srcsha
+        shell: bash
+        run: echo "sha=$(git -C unlocker-src rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+
       - name: Generate changelog
         id: changelog
         shell: bash
         run: |
+          cd unlocker-src
           {
             echo 'changelog<<EOF'
             git log -1 --pretty=format:"- %s%n%b"
@@ -65,7 +71,7 @@ jobs:
             ## Nightly build
 
             - Date: `${{ steps.date.outputs.day }}`
-            - Source: `Gab-lutang/gabluchi-unlocker` @ `${{ github.sha }}`
+            - Source: `Gab-lutang/gabluchi-unlocker` @ `${{ steps.srcsha.outputs.sha }}`
 
             ## Installation
 
