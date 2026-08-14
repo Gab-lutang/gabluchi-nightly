@@ -1,0 +1,80 @@
+name: Nightly Build
+run-name: nightly-${{ steps.date.outputs.day }} Build
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      # Pull the public unlocker source; this repo only owns the published artifacts.
+      - uses: actions/checkout@v4
+        with:
+          repository: Gab-lutang/gabluchi-unlocker
+          ref: main
+          path: unlocker-src
+
+      - name: Compute version
+        id: date
+        shell: bash
+        run: echo "day=$(date -u +%Y%m%d)" >> $GITHUB_OUTPUT
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        run: cmake -S unlocker-src/src -B build -G "Ninja Multi-Config" -DGABLUCHI_VERSION="nightly-${{ steps.date.outputs.day }}"
+
+      - name: Build Release
+        run: cmake --build build --config Release
+
+      - name: Build Debug
+        run: cmake --build build --config Debug
+
+      - name: Generate changelog
+        id: changelog
+        shell: bash
+        run: |
+          {
+            echo 'changelog<<EOF'
+            git log -1 --pretty=format:"- %s%n%b"
+            echo ''
+            echo 'EOF'
+          } >> $GITHUB_OUTPUT
+
+      - name: Package Release
+        run: 7z a gabluchi-nightly-${{ steps.date.outputs.day }}-Release.zip ".\build\Release\*" -mx5
+
+      - name: Package Debug
+        run: 7z a gabluchi-nightly-${{ steps.date.outputs.day }}-Debug.zip ".\build\Debug\*" -mx5
+
+      # Releases live in THIS repo (gabluchi-nightly), which the app's Nightly mode
+      # watches for gabluchi-{version}-Release.zip assets. GITHUB_TOKEN is scoped to
+      # this repo, so no cross-repo secret is needed.
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly-${{ steps.date.outputs.day }}
+          name: "Nightly ${{ steps.date.outputs.day }}"
+          body: |
+            ## Nightly build
+
+            - Date: `${{ steps.date.outputs.day }}`
+            - Source: `Gab-lutang/gabluchi-unlocker` @ `${{ github.sha }}`
+
+            ## Installation
+
+            Download `gabluchi-nightly-${{ steps.date.outputs.day }}-Release.zip` (or the `-Debug` variant if you need logging to `<steam>/gabluchi directory`).
+
+            Extract and copy `dwmapi.dll`, `xinput1_4.dll` and `gabluchi.dll` to your Steam root directory (e.g. `C:\Program Files (x86)\Steam`).
+
+            Create a Lua config directory (for example `C:\Program Files (x86)\Steam\config\stplug-in`) and place your Lua scripts there.
+          files: |
+            gabluchi-nightly-${{ steps.date.outputs.day }}-Release.zip
+            gabluchi-nightly-${{ steps.date.outputs.day }}-Debug.zip
+          prerelease: true
